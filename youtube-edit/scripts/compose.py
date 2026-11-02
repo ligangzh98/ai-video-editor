@@ -55,7 +55,8 @@ DRAFT formats (each needs the creator's yes on a snapshot before it ships in a d
        {"label":"Paid","icon":"money","at":..,"payoff":true}],"in":..,"out":..}                               27. pipeline
     {"type":"hub","id":"hb","center":"Trust","ring_at":..,"spokes":[["Earned",t],["Inherited",t]],"resolve_at":..,"in":..,"out":..}   28. hub
     {"type":"equation","id":"eq","pos":"bottom|top","terms":[["Skills",t],["+",t],["Workflows",t],["=",t],["40 hrs saved",t,"em"]],"in":..,"out":..}   29. equation
-    {"type":"wall","id":"wl","slots":["Thumbnails","Hooks","Scripts"],"filled":1,"now":1,"fill_at":..,"recap":false,"in":..,"out":..}   9c. slot wall
+    {"type":"wall","id":"wl","slots":["Thumbnails","Hooks","Scripts"],"filled":1,"now":1,"fill_at":..,"recap":false,"in":..,"out":..}   9c. slot wall (one step)
+    {"type":"wall","id":"wl","slots":["A","B","C"],"fills":[[0,t0],[1,t1],[2,t2]],"in":..,"out":..}   9c. multi-fill — ONE beat; never chain多个 wall 节拍
     {"type":"popout","id":"po","title":"What you need","items":[["A camera",t],["One script",t]],"marker":"dot|check","in":..,"out":..}   3c. glass pop-out
 Icons for pipeline steps: doc browser bolt chat money check user code video mail gear chart search.
 More DRAFT formats (same rule: the creator's yes on a snapshot first):
@@ -1332,19 +1333,33 @@ for b in S.get("beats", []):
         # loop the viewer can see); at each section boundary the wall comes back with the spent slots dim and the live one
         # filling on its word; at the recap every slot is full and one cyan thread runs through all of them.
         slots = b["slots"]; filled = int(b.get("filled", 0)); now = b.get("now")
+        fills = b.get("fills")  # [[slot_index, at_seconds], ...] one host, no re-entry flash
         cells = ""
         for i, s in enumerate(slots):
-            cls = "wl-slot" + (" done" if i < filled and i != now else "")
+            if fills:
+                cls = "wl-slot"
+            else:
+                cls = "wl-slot" + (" done" if i < filled and i != now else "")
             cells += '<div class="%s" id="%s-s%d"><div class="n">%02d</div><div class="fill"></div><div class="t">%s</div></div>' % (cls, bid, i, i + 1, s)
         thread = '<div class="wl-thread" id="%s-thread"></div>' % bid if b.get("recap") else ""
         inner = '<div class="glass wl" id="%s-glass"><div class="inner" id="%s-inner">%s%s</div></div>' % (bid, bid, cells, thread)
         html_parts.append(host(bid, t_in, t_out, track, inner, anchor))
         js("glassIn('#%s-glass', %.3f, { y: -22 });" % (bid, t_in))
         js("tl.fromTo('#%s-inner', { opacity: 0 }, { opacity: 1, duration: 0.36 }, %.3f);" % (bid, t_in + 0.04))
-        if filled == 0 and now is None:
+        if fills:
+            js("tl.fromTo('#host-%s .wl-slot', { opacity: 0, y: -10 }, { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out', stagger: 0.09 }, %.3f);" % (bid, t_in + 0.12))
+            for idx, ta in fills:
+                si = int(idx); tf = float(ta)
+                for j in range(si):
+                    js("tl.set('#%s-s%d', { className: 'wl-slot done' }, %.3f);" % (bid, j, tf - 0.02))
+                    js("tl.set('#%s-s%d .t', { opacity: 1, y: 0 }, %.3f);" % (bid, j, tf - 0.02))
+                    js("tl.set('#%s-s%d .fill', { opacity: 1 }, %.3f);" % (bid, j, tf - 0.02))
+                js("tl.fromTo('#%s-s%d .fill', { opacity: 0 }, { opacity: 1, duration: 0.4, ease: 'power2.out' }, %.3f);" % (bid, si, tf))
+                js("tl.fromTo('#%s-s%d .t', { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.4, ease: 'power2.out' }, %.3f);" % (bid, si, tf + 0.05))
+        elif filled == 0 and now is None:
             js("tl.fromTo('#host-%s .wl-slot', { opacity: 0, y: -10 }, { opacity: 1, y: 0, duration: 0.35, ease: 'power2.out', stagger: 0.09 }, %.3f);" % (bid, t_in + 0.12))
         tf = float(b.get("fill_at", t_in + 0.8))
-        if now is not None:
+        if not fills and now is not None:
             js("tl.fromTo('#%s-s%d .fill', { opacity: 0 }, { opacity: 1, duration: 0.4, ease: 'power2.out' }, %.3f);" % (bid, int(now), tf))
             js("tl.fromTo('#%s-s%d .t', { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.4, ease: 'power2.out' }, %.3f);" % (bid, int(now), tf + 0.05))
         if b.get("recap"):      # every slot lights left to right while the thread runs under the whole wall
@@ -1548,11 +1563,14 @@ for b in S.get("beats", []):
         js("glassIn('#%s-bar', %.3f, { y: 20 });" % (bid, t_in))
         js("tl.fromTo('#%s-bar', { width: 520 }, { width: 1200, duration: 0.55, ease: 'power3.inOut' }, %.3f);" % (bid, t_in + 0.2))   # the pill opens, then it types (the reference order)
         js("tl.fromTo('#%s-ph', { opacity: 0 }, { opacity: 1, duration: 0.3 }, %.3f);" % (bid, t_in + 0.1))
-        js("tl.set('#%s-ph', { opacity: 0 }, %.3f);" % (bid, ta))
         js("tl.set('#%s-caret', { opacity: 1 }, %.3f);" % (bid, ta))
-        # typing from one proxy (a tl.set per letter leaves the first letter behind on a backward seek; this reverts cleanly)
-        js("(function(){ var el = document.getElementById('%s-q'), Q = %s, o = { n: 0 }; var put = function () { el.textContent = Q.slice(0, Math.floor(o.n)); };"
-           " put(); tl.fromTo(o, { n: 0 }, { n: Q.length + 0.999, duration: %.3f, ease: 'none', immediateRender: false, onUpdate: put }, %.3f); })();" % (bid, json.dumps(q), len(q) / cps, ta))
+        # Placeholder sits absolute over the query line — remove it before the first typed character lands.
+        js("tl.set('#%s-ph', { opacity: 0, visibility: 'hidden', display: 'none' }, %.3f);" % (bid, ta))
+        js("(function(){ var el = document.getElementById('%s-q'), ph = document.getElementById('%s-ph'), Q = %s, o = { n: 0 };"
+           " var hidePh = function(){ if (!ph) return; ph.style.display = 'none'; ph.style.visibility = 'hidden'; ph.style.opacity = '0'; ph.textContent = ''; };"
+           " var put = function () { if (Math.floor(o.n) > 0) hidePh(); el.textContent = Q.slice(0, Math.floor(o.n)); };"
+           " hidePh(); put(); tl.fromTo(o, { n: 0 }, { n: Q.length + 0.999, duration: %.3f, ease: 'none', immediateRender: false, onUpdate: put }, %.3f); })();"
+           % (bid, bid, json.dumps(q), len(q) / cps, ta))
         t_done = ta + len(q) / cps
         if b.get("sound"):
             audio_parts.append('    <audio id="sfx-typing-%s" src="sfx/typing.mp3" data-start="%.3f" data-duration="%.2f" data-track-index="%d" data-volume="0.22"></audio>\n' % (bid, ta, len(q) / cps + 0.1, audio_track))

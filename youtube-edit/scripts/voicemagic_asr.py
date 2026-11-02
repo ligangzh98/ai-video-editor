@@ -36,9 +36,13 @@ def to_transcript_words(resp):
         if not isinstance(w, dict):
             continue
         tx = w.get("text") or w.get("word") or ""
-        if "start" not in w or "end" not in w:
+        if "start" in w and "end" in w:
+            st, en = float(w["start"]), float(w["end"])
+        elif "begin_ms" in w and "end_ms" in w:
+            st, en = float(w["begin_ms"]) / 1000.0, float(w["end_ms"]) / 1000.0
+        else:
             continue
-        out.append({"text": tx, "start": float(w["start"]), "end": float(w["end"])})
+        out.append({"text": tx, "start": st, "end": en})
     if not out:
         sys.exit("refusing: words[] had no usable {text|word,start,end} entries.")
     return {"words": out}

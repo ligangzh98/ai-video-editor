@@ -270,6 +270,8 @@ mkdir -p "$HOME/Movies/YouTube Renders/<project>" && cp "$W/output-4k.mp4" "$HOM
 每个节拍都有 `type`、`id`、`in`、`out` 和一个 `anchor`（口头短语；`"-"` 标记有意不锚定的节拍，写作 `data-unanchored`）。列表与要点项自带时间和锚句（`["Soap", 7.12, "a bar of soap"]`；默认用文字，`"-"` = 没说出口），这样 beat-check 能验证每一项。全屏节拍可加 `"transition": "zoomthrough"`（切前 0.22 秒画面推进并虚化）或 `"punch"`（返回时 2 帧 pop），以及可选的 `label`（88 px 场景标题字）。
 - **`line` 逐词跟口播（FCP 叠层字幕）：** 除默认 stagger 入场外，可给 `"times": [t0, t1, …]`（秒，**相对本 MOV 起点**，与 `text` 按空格分词一一对应）；compose 按词表时刻单独 `lowerIn`，用于口播原文字幕而不是占位短句。改剪辑后必须用**最终转录**重算 `times`。
 - **FCP 专用透明舞台：** `storyboard.json` 加 `"raw_html": "<style>html,body,#stage{background:transparent!important}#video-wrap{display:none!important}</style>"`（`#video-wrap` 藏起来，避免黑底占位视频进 ProRes）；`camera` 可省略。配图示例用 `imagecard`（37b），底行用带 `times` 的 `line`。
+- **FCP 透明叠层 — `wall`（多段进度）：** 口播里连续填 2–4 个插槽时，**一个 beat + `"fills": [[0,t0],[1,t1],…]`**，时间用 MOV 内绝对秒。**禁止**每段各写一个 `wall` beat（每 beat 会 `glassOut`/`glassIn`，时间线上就是闪屏）。细则与 JSON 见 [`FORMATS.md`](FORMATS.md)「FCP 透明叠层 — wall / search 必守」。
+- **FCP 透明叠层 — `search`（搜索条打字）：** 占位符 `placeholder` 与 `query` **不能语义重叠**（勿用 `Instruct…` 配中文 query 等）；compose 在 `type_at` 隐藏占位符，第一个正文字符前必须已 `display:none`。透明 MOV 用中性占位（如 `Search`）；带 `.cut` 色洗的 `search` 另加 `raw_html` 去掉 `.gridbg`（见 [`FCP.md`](FCP.md)）。**一条 MOV 一条 `search` beat**，用 `results[]` 接结果卡片。
 
 | 运镜指令 | 做什么 |
 |---|---|
@@ -293,7 +295,7 @@ mkdir -p "$HOME/Movies/YouTube Renders/<project>" && cp "$W/output-4k.mp4" "$HOM
 - 同一种手法绝不连用两次（底行除外）。`compose.py` 打出 WARN 就改。
 - 「合成器类型」里的反引号名字必须在 `compose.py` 里；「手工搭建」「尚未构建」没有 type，不要发明。表和分支由 `scripts/tests/test_format_table.py` 锁在 `FORMATS.md`。
 - 卡片文字超过约 12 字就拆成 `chat` 气泡，每条自带进出场。
-- FCP 透明叠层只用 `pills` / `chip` / `list` / `popout` / `tag` / `imagecard` / `line`。全屏色洗格式的禁令和接线在 [`FCP.md`](FCP.md)。
+- FCP 透明叠层优先 `pills` / `chip` / `list` / `popout` / `tag` / `imagecard` / `line`；需要强动效时可用 `wall`（`fills`）、`search`（占位符规则）、`stats` / `equation` 等，**须遵守** [`FORMATS.md`](FORMATS.md)「FCP 透明叠层 — wall / search 必守」。默认避免带全屏 `.cut` 色洗的格式；若用 `search` / `flow` 等，按 [`FCP.md`](FCP.md) 藏 `.gridbg`。
 
 ## 在转录里找讲解点
 
