@@ -141,7 +141,7 @@ python3 "$SK/scripts/transcribe-api.py" --audio "$W/audio.wav" --out "$W/transcr
 | `broll-conform.py` | 素材片段、生成片段或静帧 → 切出镜头（30 fps、无音轨、每 15 帧一个关键帧、BT.709）+ 三格缩略图 + 可粘贴的节拍 | `--in --out [--start] [--dur] [--4k] [--grade] [--push 1.08] [--vf FILTERS]` |
 | `window-patch.py` | 只覆盖 [T0, T1] 的可渲副本，用于长渲染内部修补 | `--public --t0 --t1 --out` |
 | `verify-render.py` | 检查渲染出来的文件：黑帧、尺寸、BT.709 标签、码率、时长、音画、削字 | `--render [--index] [--res] [--words --kept] [--out]`；FAIL 则退出码 1 |
-| `check-fcpxml.py` | 交付前的 FCPXML 预检：asset 时间码、资产超报、帧格、结构、子元素顺序、spine 连续性 | `X.fcpxml [--no-probe] [--fps 24]`；有问题退出码 1 |
+| `check-fcpxml.py` | 交付前的 FCPXML 预检：asset 时间码、资产超报、帧格、结构、子元素顺序、spine 连续性、连接片 offset 落在宿主本地时钟内 | `X.fcpxml [--no-probe] [--fps 24]`；有问题退出码 1 |
 | `assemble.py` | `assembly.json` → 一个 -14 LUFS 的 4K 母版 + `ASSEMBLY.md` + `chapters.txt` | `--manifest --out [--gpu] [--keep-work]` |
 | `screen-activity.py` | 录屏画面随时间的变化量（`activity.json`） | `--video --out [--fps 2]` |
 | `teardown.py` | 测量任意视频；精确统计分镜；对比报告 | `--video` / `--storyboard` / `--compare`、`--out [--transcript] [--every 2]` |
@@ -486,7 +486,7 @@ tl.fromTo(contentSel, { opacity:0 }, { opacity:1, duration:.36 }, t + 0.04);   /
 
 教程用两个文件录：脸和屏幕同时录，都带麦克风，拍一次手对齐。`sync-tracks.py --a <face> --b <screen> --write-aligned "$W/aligned"` 对齐两条轨，对脸文件跑剪切阶段，屏幕做全屏 `clip` 切出。`screen-activity.py` 显示录屏哪儿变静止了（全脸候选）；用 `phrase-times.py` 把叠层锚到说出口的词上。
 
-- **对完必须复核方向：** sync-tracks 会把「谁先开机」判反——`--write-aligned` 可能把该延后的那条裁了头。对齐产物再跑一遍 sync-tracks：偏移回 ≈0 才对；偏移翻倍（8.2 s 变 16.4 s）就是裁反了。真方向也可以用响度包络或波形互相关独立验证；修正动作是给晚开录的那条补头部静音（`ffmpeg` `adelay`）去贴早开录的那条，不是反过来。
+- **对完仍要复核方向：** sync-tracks 曾有符号 bug，把「谁先开机」判反（已修，`tests/test_media.py` 的 `SyncTracks` 锁住：B 晚开录 = 正偏移）。对齐产物再跑一遍 sync-tracks：偏移回 ≈0 才对；偏移翻倍（8.2 s 变 16.4 s）就是裁反了。修正动作是给晚开录的那条补头部静音（`ffmpeg` `adelay`）去贴早开录的那条，不是反过来。
 - **录屏中途断掉续录（两段录屏 + 一条贯穿录音）：** 两个录屏各自对录音做同步（包络互相关，别信工具的方向）；声轨「听起来没声音」**先拉高音量再下结论**（RMS 0.0008 的音轨放大后相关系数 0.85——『全静音』判错过一次，语义锚定因此偏了 0.47 秒）。能互相关就绝不语义锚定；实在没有可听音轨才用「画面状态 ↔ 解说词语义」+ 时长对账（录音总长 = 各段之和 − 晚开 + 断点空隙 + 尾巴）收口。合成工作带时断点留黑色空隙，后半段才不漂；时间线上断点做成 `gap` 并标记，别硬拼——`gap` 允许挂连接孩子，**录音轨要一路铺过去**（用户开录的音频是全程连续的，断点下方也要有声）。
 
 ## 组装（一个母版）

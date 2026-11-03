@@ -112,10 +112,31 @@ class CheckFcpxml(unittest.TestCase):
         d = scratch(self)
         m = _media(d)
         xml = _xml(m, marker="24/24s").replace(
-            "</asset-clip>", '<asset-clip ref="r2" name="k" offset="0/24s" start="0/24s" duration="1/24s" lane="2"/></asset-clip>')
+            "</asset-clip>", '<asset-clip ref="r2" name="k" offset="24/24s" start="0/24s" duration="1/24s" lane="2"/></asset-clip>')
         r = self.check(xml)
         self.assertEqual(r.returncode, 1, r.stdout)
         self.assertIn("ORDER", r.stdout)
+
+    def test_connected_clip_on_timeline_seconds_fails(self):
+        """FCP 11.2: an overlay offset written as timeline seconds, not host-local, vanishes."""
+        d = scratch(self)
+        m = _media(d, tc="01:00:00:00")
+        xml = _xml(m, asset_start="86400/24s", clip_start="86424/24s").replace(
+            "</asset-clip>", '<asset-clip ref="r2" name="k" offset="%s" start="86400/24s" duration="1/24s" lane="2"/></asset-clip>')
+        self.assertEqual(self.check(xml % "86430/24s").returncode, 0)
+        r = self.check(xml % "6/24s")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("CONNECTED OUTSIDE HOST", r.stdout)
+
+    def test_ndf_timecode_at_29_97_counts_frames(self):
+        """29.97 NDF 01:00:00:00 is 108000 frames = 3603.6 s, not 3600 (iPhone files)."""
+        d = scratch(self)
+        p = os.path.join(d, "ndf.mov")
+        ffmpeg("-f", "lavfi", "-i", "testsrc=size=192x108:rate=30000/1001:duration=2", "-timecode", "01:00:00:00",
+               "-c:v", "libx264", "-pix_fmt", "yuv420p", p)
+        r = self.check(_xml(p, asset_start="3600s", asset_dur="1s", clip_start="3600s", dur="0s"))
+        self.assertIn("TIMECODE MISMATCH", r.stdout)
+        self.assertIn("3604", r.stdout)
 
     def test_malformed_xml_fails(self):
         r = self.check("<fcpxml><unclosed>")

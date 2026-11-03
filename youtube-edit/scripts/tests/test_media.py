@@ -1,6 +1,6 @@
 """The ffmpeg tests: apply-cut stays on the frame grid, verify-render catches a 2-frame black flash and missing
 BT.709 tags, teardown finds same-framing jump cuts. All media is synthesised with lavfi (testsrc2, sine, color)."""
-import os, random, unittest
+import json, os, random, unittest
 from .helpers import ffmpeg, load, needs_ffmpeg, probe, read, run, scratch, write
 
 TAGS = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv", "-movflags", "+write_colr"]
@@ -133,6 +133,20 @@ class TeardownStoryboard(unittest.TestCase):
         r = run("teardown.py", "--compare", os.path.join(out, "report.json"), "--out", os.path.join(d, "COMPARE.md"))
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("| Overlays / 90 s | 12.0 |", read(os.path.join(d, "COMPARE.md")))
+
+
+@needs_ffmpeg
+class SyncTracks(unittest.TestCase):
+    def test_late_starter_gets_a_positive_offset(self):
+        """B is A with its first 2 s missing (B started recording 2 s later): offset_b_after_a = +2.
+        The sign was once inverted, which made --write-aligned trim the wrong file (offset doubled)."""
+        d = scratch(self)
+        a, b = os.path.join(d, "a.wav"), os.path.join(d, "b.wav")
+        ffmpeg("-f", "lavfi", "-i", "anoisesrc=d=20:c=pink:seed=7:sample_rate=8000", a)
+        ffmpeg("-ss", "2", "-i", a, b)
+        r = run("sync-tracks.py", "--a", a, "--b", b, "--window", "15")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertAlmostEqual(json.loads(r.stdout)["offset_b_after_a"], 2.0, places=2)
 
 
 if __name__ == "__main__":

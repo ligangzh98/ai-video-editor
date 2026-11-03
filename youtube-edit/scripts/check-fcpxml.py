@@ -30,6 +30,10 @@ reports AFTER import, one at a time, in its own words. Run this before handing t
      clips) before marker group on every element that has both, and every asset-clip
      `ref` resolving to a declared asset.
 
+  5. CONNECTED OUTSIDE HOST: a lane child whose offset is not on the host's local clock
+     [host start, host start + duration). FCP drops it silently: the overlay shows up in
+     the event browser but never on the timeline (offset written as timeline seconds).
+
 Usage:
   check-fcpxml.py PATH.fcpxml [--probe/--no-probe] [--fps 24]
 Exit 1 on any problem, 0 when clean. --probe (default on) runs ffprobe to read each
@@ -66,23 +70,28 @@ def probe(path):
         st = json.loads(out).get("streams", [])
     except Exception:
         return None, None
-    tc = None
-    for s in st:
-        t = (s.get("tags") or {}).get("timecode")
-        if t and ":" in t:
-            h, m, sec, f = (int(x) for x in t.split(":"))
-            tc = h * 3600 + m * 60 + sec + (f / 24.0)
-            break
     v = next((s for s in st if s.get("codec_type") == "video"), None)
-    if not v:
-        return tc, None
-    dur = float(v.get("duration") or 0) or None
-    nf, rate = v.get("nb_frames"), (v.get("r_frame_rate") or "0/1")
+    rate = (v or {}).get("r_frame_rate") or "0/1"
     try:
         num, den = (int(x) for x in rate.split("/"))
         nominal = num / den if den else 0
     except Exception:
         nominal = 0
+    tc = None
+    for s in st:
+        t = (s.get("tags") or {}).get("timecode")
+        if t and ":" in t:
+            # NDF counts whole frames at the nominal rate (29.97 NDF 09:00:00:00 is 32432.4 s, not 32400);
+            # drop-frame (;) labels track the wall clock, so they read as seconds directly.
+            h, m, sec, f = (int(x) for x in re.split("[:;]", t))
+            base = round(nominal) or 24
+            tc = (h * 3600 + m * 60 + sec + f / base) if ";" in t else \
+                 ((h * 3600 + m * 60 + sec) * base + f) / (nominal or 24)
+            break
+    if not v:
+        return tc, None
+    dur = float(v.get("duration") or 0) or None
+    nf = v.get("nb_frames")
     if nf and nominal and dur:
         by_frames = int(nf) / nominal
         if abs(by_frames - dur) < 0.5:            # CFR: the frame count is authoritative
@@ -157,6 +166,16 @@ for el in root.iter():
                 bad.append("UNALIGNED EDIT: %s '%s' offset=%s start=%s duration=%s not on the %.6g fps grid"
                            % (el.tag, el.get("name"), el.get("offset"), el.get("start"),
                               el.get("duration"), fps))
+    # connected clips live on the HOST's local clock [start, start+duration); an offset outside it
+    # (usually the timeline seconds written by mistake) makes FCP drop the clip without a word
+    if el.get("duration"):
+        h0 = fr(el.get("start") or (assets.get(ref) or {}).get("start") or "0s")
+        h1 = h0 + fr(el.get("duration"))
+        for c in el:
+            if c.get("lane") is not None and c.get("offset") is not None and not (h0 <= fr(c.get("offset")) < h1):
+                sink.append("CONNECTED OUTSIDE HOST: %s '%s' offset=%s, host '%s' local clock is %.3f–%.3f s "
+                            "(offset is host start + local seconds, not timeline seconds)"
+                            % (c.tag, c.get("name"), c.get("offset"), el.get("name"), float(h0), float(h1)))
     # anchor group must precede the marker group
     kids = [c.tag for c in el]
     anchors = [i for i, t in enumerate(kids) if t in ("audio", "video", "clip", "title", "caption",
