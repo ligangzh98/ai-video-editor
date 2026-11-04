@@ -1,6 +1,6 @@
 ---
 name: youtube-edit
-description: 在 Claude Code 里端到端剪辑 YouTube 视频。吃进一段原始相机素材（带重拍的也算）或一段平剪，完成剪切、动画叠层、切出镜头、素材或 AI B-roll、运镜、少数配得上的声音，然后用 HyperFrames 在本地渲出带色彩标签的 4K MP4。只要用户丢来一个视频文件或 SD 卡素材并说「剪这个/剪一下/加字幕/加动画/剪这个钩子/加 B-roll/渲 4K/拼成片/把各段拼起来」，或点名要剪某个视频文件，就用本 skill。覆盖剪切阶段、分镜、长视频节奏、运镜、声音、组装与交付。格式规格在同目录 `FORMATS.md`，Final Cut 在 `FCP.md`；写分镜或出 XML 之前先读对应文件。
+description: 在 Claude Code 里端到端剪辑 YouTube 视频。吃进一段原始相机素材（带重拍的也算）或一段平剪，完成剪切、动画叠层、切出镜头、素材或 AI B-roll、运镜、少数配得上的声音，然后用 HyperFrames 在本地渲出带色彩标签的 4K MP4。只要用户丢来一个视频文件或 SD 卡素材并说「剪这个/剪一下/加字幕/加动画/剪这个钩子/加 B-roll/渲 4K/拼成片/把各段拼起来」，或点名要剪某个视频文件，就用本 skill。**加动画包装时先出 `ANIMATION-MANIFEST.md` 清单（时间、创意、表达意图），用户确认后才写分镜/代码/渲 MOV。** 覆盖剪切阶段、分镜、长视频节奏、运镜、声音、组装与交付。格式规格在同目录 `FORMATS.md`，Final Cut 在 `FCP.md`；写分镜或出 XML 之前先读对应文件。
 ---
 
 # YouTube 剪辑师
@@ -50,7 +50,7 @@ description: 在 Claude Code 里端到端剪辑 YouTube 视频。吃进一段原
 | 一段长口播（超过 3 分钟） | 剪切阶段 + `stutter-scan.py` + 检查点 A 的 `CUT-REVIEW.html` → 长视频章法下的分镜 → `gap-scan.py` + `beat-check.py` → 分段渲染 |
 | 两个文件录的教程（脸 + 屏幕） | `sync-tracks.py` → 对脸的文件跑剪切阶段 → 屏幕做全屏 `clip` 切出 |
 | 一条完整视频（钩子 + 开场 + 段落 + 教程） | `assemble.py` → 一个 4K 母版，响度对齐，带章节表 |
-| 要 FCPXML 进 Final Cut 继续剪，不要渲染 | 剪切阶段照跑 → 原始双文件 + 双轨分段 FCPXML；细则见 [`FCP.md`](FCP.md) |
+| 要 FCPXML 进 Final Cut 继续剪，不要渲染 | 剪切阶段照跑 → 原始双文件 + 双轨分段 FCPXML；透明叠层先 `ANIMATION-MANIFEST.md` 再渲 MOV；细则见 [`FCP.md`](FCP.md) |
 | Shorts（9:16） | 不是默认流程；见「Shorts」 |
 | 一个你想学习的频道 | `teardown.py`；见「拆解」 |
 
@@ -63,6 +63,8 @@ description: 在 Claude Code 里端到端剪辑 YouTube 视频。吃进一段原
 | FCP | 要进 Final Cut，不渲整条成片 | 剪切照跑 → 双轨 XML。接线读 [`FCP.md`](FCP.md)。不要整片 `verify-render.py`，也不要默认 `beat-check` |
 
 一条视频两个检查点，其余按上面那条路走。**A，剪切：** `PAPER-CUT.md`（长片再加 `CUT-REVIEW.html`）；你用大白话回答（「录音棚那句留前面那遍」）。**B，方案（只在整片渲染这条路）：** `storyboard.json` + `snaps/sheet.png`，每个卡片时刻一张静帧，然后渲染，对文件跑 `verify-render.py`。FCP 这条路没有检查点 B 的成片渲染。
+
+**B′，动画包装（整片渲染 + FCP 透明叠层 + 任何「加 MG/包装/intro 条/anim-*」）：** 先 **`ANIMATION-MANIFEST.md`**（模板 `templates/ANIMATION-MANIFEST.md`），清单里每条写 **成片时间**、**口播锚句**、**创意场景**（像什么 UI/镜头、动效节奏——要具体，例如 Instagram feed、弹幕好评、HF 搜模型，不要只写 `popout`）、**要表达什么**。状态为 `草稿` 时 **禁止** 写/改 `storyboard.json`、`generate_*` 生成器、`compose.py` 输出、跑 `hyperframes render`、批量 `render-*.sh`、把 MOV 写进 FCP XML。用户明确确认（「按清单做」「确认清单」「开始渲动画」等）后，把状态改为 `已确认`，再实施；只改清单条目仍算草稿。用户若只说「设计一下包装」= 只更新清单，不渲片。
 
 **钩子闸门**（每个钩子，在检查点 B）：
 - 前 3 秒说服别人看到最后。第一帧是有意义的画面，而不是还在稳住的镜头。
@@ -202,7 +204,8 @@ ffmpeg -y -v error -i "$VIDEO" -map 0:v:0 -map 0:a:0 -r 30 -c:v libx264 -crf 16 
   -movflags +faststart -c:a aac -b:a 256k -ar 48000 "$W/public/input-video.mp4"
 # 3. Only for text behind you: the subject matte
 npx hyperframes remove-background "$W/public/input-video.mp4" -o "$W/public/subject-matte.webm" --quality best
-# 4. Storyboard → compose → checks → snapshots (Checkpoint B: read the sheet before rendering)
+# 4. Animation manifest (Checkpoint B′) → then storyboard → compose → checks → snapshots (Checkpoint B)
+#    $W/ANIMATION-MANIFEST.md or $W/overlay/ANIMATION-MANIFEST.md must be 已确认 before compose/render.
 python3 "$SK/scripts/compose.py" --spec "$W/storyboard.json" --out "$W/public" --shared videos/_shared
 npx hyperframes check "$W/public"
 python3 "$SK/scripts/beat-check.py" --index "$W/public/index.html" --transcript "$W/transcript.json"
@@ -243,9 +246,22 @@ mkdir -p "$HOME/Movies/YouTube Renders/<project>" && cp "$W/output-4k.mp4" "$HOM
 
 两层嵌套包装是故意的：`#video-wrap` 承载推移镜头（format 3b），`#video-zoom` 承载相机；两个动作放同一元素上会冲突、过不了 QA。必须跟相机走的东西（画面、身后的字、遮罩）放在 `#video-zoom` 里面；前置卡片留在外面，永远不缩放。
 
+## 动画包装清单（`ANIMATION-MANIFEST.md`）
+
+**凡是要给视频加 HyperFrames 动画包装（透明 MOV、intro 系列、正文 `anim-b-*`、自定义 MG 场景），都先走清单，后走像素。**
+
+| 阶段 | Agent 做什么 | 禁止做什么 |
+|---|---|---|
+| **草稿** | 读转录/SRT，在工作目录写或更新 `ANIMATION-MANIFEST.md`（FCP 工程常用 `overlay/ANIMATION-MANIFEST.md`）；可选附 `intro_cues.md` 建议挂点 | 写分镜 JSON、Python 表驱动生成器、compose、render、改 `make-fcpxml.py` 动画表 |
+| **已确认** | 按清单逐条实现：storyboard / `raw_html`+`raw_js`、渲 MOV、更新 timeline manifest | 未经用户同意追加清单外的新条（追加须先回草稿改清单） |
+
+**每条清单最少包含：** 成片时间线秒（或区间）、计划文件名、建议时长、口播锚句、**创意场景**（迷你分镜：构图、参考哪类真实 UI、动效节拍）、**表达意图**（观众应多理解什么）。创意要敢想——场景化 MG（社交 App、搜索、弹幕、模型页、Dock 下载）优先于默认玻璃 `popout`/`line` 堆叠；同手法规划时就要错开。
+
+模板与示例：`templates/ANIMATION-MANIFEST.md`。与 [`FCP.md`](FCP.md) 批量包装、`BROLL.md` 闸门同逻辑：先提案，后烧钱/烧渲染。
+
 ## 合成器（`compose.py`）与 `storyboard.json`
 
-分镜既是审查工件**也是**唯一事实来源：给卡片重新卡点就是改一个数字再重建。
+分镜既是审查工件**也是**唯一事实来源：给卡片重新卡点就是改一个数字再重建。**没有 `ANIMATION-MANIFEST.md` 的「已确认」时，不要新建或大面积改分镜来「先做着看」。**
 
 ```json
 {"id": "hook", "duration": 38.0, "video": "input-video.mp4", "origin": "52% 0%",
