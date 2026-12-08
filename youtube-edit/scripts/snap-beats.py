@@ -38,14 +38,29 @@ moments = sorted(set(round(min(m, float(S["duration"]) - 0.05), 2) for m in mome
 snapdir = os.path.join(P, "snaps"); os.makedirs(snapdir, exist_ok=True)
 pub = os.path.join(P, "public")
 env = dict(os.environ, PRODUCER_BROWSER_GPU_MODE="hardware")
+
+
+def latest_snapshot_png(project_public):
+    patterns = [
+        os.path.join(project_public, "snapshots", "frame-00-at-*.png"),
+        os.path.join(project_public, ".hyperframes", "artifacts", "snapshots", "*", "frame-00-at-*.png"),
+    ]
+    cands = []
+    for pat in patterns:
+        cands.extend(glob.glob(pat))
+    if not cands:
+        return None
+    return max(cands, key=os.path.getmtime)
+
+
 outs = []
 for t in moments:
     subprocess.run(["npx", "hyperframes", "snapshot", pub, "--at", str(t)], env=env, capture_output=True)
-    cands = sorted(glob.glob(os.path.join(pub, "snapshots", "frame-00-at-*.png")))
-    if not cands:
+    frame = latest_snapshot_png(pub)
+    if not frame:
         print("no snapshot at", t); continue
     dst = os.path.join(snapdir, "at-%05.2f.png" % t)
-    shutil.copy(cands[0], dst); outs.append(dst)
+    shutil.copy(frame, dst); outs.append(dst)
     print("snap", t)
 if outs:
     cols = 3; rows = math.ceil(len(outs) / cols)

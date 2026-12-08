@@ -254,6 +254,7 @@ def main():
         json.dump(spec, f, indent=2, ensure_ascii=False)
     print("wrote", path, "duration=%.1fs beats=%d" % (duration, len(beats)))
 
+    os.makedirs(os.path.join(pub, "broll"), exist_ok=True)
     shutil.copy2(clip_mp4, os.path.join(pub, "broll", "desk.mp4"))
     compose = os.path.join(SK, "scripts", "compose.py")
     run([sys.executable, compose, "--spec", path, "--out", pub, "--shared", SHARED])
